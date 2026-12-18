@@ -1,0 +1,28 @@
+CARA MENJALANKAN
+
+1. Instal Python 3.11 atau lebih baru.
+2. Buka terminal di folder pln-medsos-scoring.
+3. Jalankan: pip install -r requirements.txt
+4. Jalankan: python init_db.py
+   Ketik password untuk akun "admin".
+   Untuk mencoba dengan data contoh fiktif: python init_db.py --demo
+   Pakai --demo hanya di database uji coba.
+5. Jalankan: streamlit run app.py
+6. Buka http://localhost:8501 dan login sebagai admin.
+7. Buat akun tiap UP3 di menu Master Aturan > Akun pengguna.
+
+MEMAKAI SUPABASE
+Isi DATABASE_URL di .streamlit/secrets.toml dengan URI Session pooler Supabase.
+Jalankan lagi python init_db.py. Aplikasi membuat semua tabel.
+Aplikasi terhubung lewat DATABASE_URL. SUPABASE_URL dan SUPABASE_KEY boleh kosong.
+
+TARIK METRIK BERKALA
+python -m jobs.refresh_metrics
+Jadwalkan dengan cron atau Task Scheduler.
+
+IMPOR KERTAS KERJA
+1. Buka spreadsheet di Google Sheets. Pilih File > Download > Microsoft Excel (.xlsx).
+2. Login sebagai admin. Buka menu Master & Impor > Impor kertas kerja.
+3. Unggah file. Periksa baris siap impor dan baris bermasalah.
+4. Klik Impor. Skor mengikuti kolom Score di kertas kerja.
+5. Klik "Ganti kata kunci dengan isi AGSET" untuk memakai kata kunci asli.
