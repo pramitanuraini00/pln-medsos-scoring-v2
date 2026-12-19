@@ -1,55 +1,92 @@
-# File: pages/1_Dashboard_Utama.py
-"""Halaman dashboard utama."""
+"""Dashboard utama PLN Medsos Scoring."""
 import pandas as pd
 import streamlit as st
 
-from core import auth
+from core.auth import require_login
 from core.scoring import load_settings, ringkas
 from core.utils import format_angka
 from db import queries as q
 
-if st.session_state.get("user") is None:
- auth.halaman_login()
- st.stop()
-
-auth.sidebar_user()
-settings = load_settings()
-rows = q.list_contents()
-r = ringkas(rows, settings)
+require_login()
 
 st.title("📊 Dashboard Utama")
+st.caption("Ringkasan skor konten media sosial dan capaian setiap unit.")
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Total Konten", r["total_konten"])
-c2.metric("Total Skor", format_angka(r["total_skor"]))
-c3.metric("Target Total", format_angka(r["target_total"]))
-c4.metric("Capaian", f"{r['persen']:.1f}%")
+settings = load_settings()
+rows = q.list_contents()
+summary = ringkas(rows, settings)
+
+# Kartu ringkasan
+col1, col2, col3, col4 = st.columns(4)
+col1.metric("Total Konten", format_angka(summary["total_konten"]))
+col2.metric("Total Skor", format_angka(summary["total_skor"]))
+col3.metric("Target Total", format_angka(summary["target_total"]))
+col4.metric("Capaian", f'{summary["persen"]:.1f}%')
 
 st.divider()
+
+# Skor per unit
 st.subheader("Skor per Unit")
-if r["per_unit"]:
- df = pd.DataFrame(
- sorted(r["per_unit"].items(), key=lambda x: -x[1]),
- columns=["Unit", "Skor"],
- )
- df["Capaian %"] = df["Skor"].apply(
- lambda v: f"{v / settings['target_per_unit'] * 100:.1f}%"
- )
- st.dataframe(df, use_container_width=True, hide_index=True)
+if summary["per_unit"]:
+    unit_df = pd.DataFrame(
+        list(summary["per_unit"].items()),
+        columns=["Unit", "Skor"],
+    ).sort_values("Skor", ascending=False)
+
+    target_per_unit = float(settings.get("target_per_unit") or 0)
+    if target_per_unit > 0:
+        unit_df["Capaian (%)"] = unit_df["Skor"].apply(
+            lambda score: round(score / target_per_unit * 100, 1)
+        )
+    else:
+        unit_df["Capaian (%)"] = 0.0
+
+    st.dataframe(unit_df, use_container_width=True, hide_index=True)
 else:
- st.info("Belum ada data konten.")
+    st.info("Belum ada data konten untuk ditampilkan.")
 
 st.divider()
-col1, col2 = st.columns(2)
-with col1:
- st.subheader("Skor per Platform")
- if r["per_platform"]:
- st.bar_chart(pd.DataFrame(r["per_platform"].items(), columns=["Platform", "Skor"]).set_index("Platform"))
- else:
- st.caption("—")
-with col2:
- st.subheader("Skor per Kategori Isu")
- if r["per_kategori"]:
- st.bar_chart(pd.DataFrame(r["per_kategori"].items(), columns=["Kategori", "Skor"]).set_index("Kategori"))
- else:
- st.caption("—")
+
+# Grafik ringkasan
+left_col, right_col = st.columns(2)
+
+with left_col:
+    st.subheader("Skor per Platform")
+    if summary["per_platform"]:
+        platform_df = pd.DataFrame(
+            list(summary["per_platform"].items()),
+            columns=["Platform", "Skor"],
+        ).set_index("Platform")
+        st.bar_chart(platform_df)
+    else:
+        st.caption("Belum ada data platform.")
+
+with right_col:
+    st.subheader("Skor per Kategori Isu")
+    if summary["per_kategori"]:
+        category_df = pd.DataFrame(
+            list(summary["per_kategori"].items()),
+            columns=["Kategori", "Skor"],
+        ).set_index("Kategori")
+        st.bar_chart(category_df)
+    else:
+        st.caption("Belum ada data kategori.")
+
+st.divider()
+
+# Konten terbaru
+st.subheader("10 Konten Terbaru")
+if rows:
+    latest = pd.DataFrame(rows).head(10)
+    visible = [
+        column for column in
+        ["tanggal", "unit", "judul", "platform", "kategori", "skor", "review_status"]
+        if column in latest.columns
+    ]
+    st.dataframe(
+        latest[visible],
+        use_container_width=True,
+        hide_index=True,
+    )
+else:
+    st.info("Belum ada konten. Silakan tambahkan melalui menu Input Konten.")
