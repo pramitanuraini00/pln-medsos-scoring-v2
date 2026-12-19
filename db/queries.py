@@ -146,3 +146,99 @@ def save_settings(data: dict):
  """, (SETTINGS_KEY, json.dumps(data)))
  conn.commit()
  conn.close()
+
+# File: db/queries.py
+"""Semua operasi SQL."""
+from __future__ import annotations
+
+from typing import Any
+
+from db.database import get_conn, transaction
+
+# ---------- USERS ----------
+def get_user(username: str) -> dict[str, Any] | None:
+ conn = get_conn()
+ row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+ conn.close()
+ return dict(row) if row else None
+
+# ---------- UNITS ----------
+def list_units() -> list[str]:
+ conn = get_conn()
+ rows = conn.execute("SELECT nama FROM units ORDER BY nama").fetchall()
+ conn.close()
+ return [r["nama"] for r in rows]
+
+def add_unit(nama: str) -> None:
+ with transaction() as conn:
+ conn.execute("INSERT OR IGNORE INTO units (nama) VALUES (?)", (nama,))
+
+def delete_unit(nama: str) -> None:
+ with transaction() as conn:
+ conn.execute("DELETE FROM units WHERE nama = ?", (nama,))
+
+# ---------- SETTINGS ----------
+def get_setting(key: str, default: Any = None) -> Any:
+ conn = get_conn()
+ row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+ conn.close()
+ if not row:
+ return default
+ try:
+ return float(row["value"]) if "." in row["value"] else int(row["value"])
+ except Exception:
+ return row["value"]
+
+def set_setting(key: str, value: Any) -> None:
+ with transaction() as conn:
+ conn.execute(
+ "INSERT INTO settings (key, value) VALUES (?,?) "
+ "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+ (key, str(value)),
+ )
+
+# ---------- CONTENTS ----------
+def list_contents(unit: str | None = None, start: str | None = None, end: str | None = None) -> list[dict]:
+ sql = "SELECT * FROM contents WHERE 1=1"
+ params: list[Any] = []
+ if unit:
+ sql += " AND unit = ?"
+ params.append(unit)
+ if start:
+ sql += " AND tanggal >= ?"
+ params.append(start)
+ if end:
+ sql += " AND tanggal <= ?"
+ params.append(end)
+ sql += " ORDER BY tanggal DESC, id DESC"
+ conn = get_conn()
+ rows = conn.execute(sql, params).fetchall()
+ conn.close()
+ return [dict(r) for r in rows]
+
+def insert_content(data: dict[str, Any]) -> int:
+ with transaction() as conn:
+ cur = conn.execute(
+ """INSERT INTO contents
+ (unit, tanggal, kategori_isu, judul, link, akun, jenis_akun,
+ platform, kategori_media, skor, created_by)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+ (
+ data["unit"],
+ data["tanggal"],
+ data["kategori_isu"],
+ data["judul"],
+ data["link"],
+ data.get("akun", ""),
+ data.get("jenis_akun", "Medsos Unit"),
+ data["platform"],
+ data.get("kategori_media", ""),
+ data.get("skor", 0),
+ data.get("created_by", ""),
+ ),
+ )
+ return cur.lastrowid
+
+def delete_content(cid: int) -> None:
+ with transaction() as conn:
+ conn.execute("DELETE FROM contents WHERE id = ?", (cid,))
