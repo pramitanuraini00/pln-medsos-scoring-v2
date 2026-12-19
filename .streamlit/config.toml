@@ -1,12 +1,13 @@
 [theme]
-base = "light"
-primaryColor = "#0B5CAB"
-backgroundColor = "#EEF6FC"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0B2F55"
-baseRadius = "12px"
-borderColor = "#D6E7F5"
+primaryColor = "#0089C9"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F0F4F8"
+textColor = "#1A1A1A"
+font = "sans serif"
 
-[client]
-toolbarMode = "minimal"
-showSidebarNavigation = false
+[server]
+headless = true
+enableCORS = false
+
+[browser]
+gatherUsageStats = false
