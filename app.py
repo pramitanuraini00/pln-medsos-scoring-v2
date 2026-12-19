@@ -1,45 +1,155 @@
+
+"""Entry point PLN Medsos Scoring."""
+
 import streamlit as st
-import pandas as pd
+
 from db.init_db import init_db
-from db import queries as q
 from core import auth
 from core.scoring import load_settings, ringkas
 from core.utils import format_angka
+from db import queries as q
 
-st.set_page_config(page_title="PLN Medsos Scoring",page_icon="⚡",layout="wide")
+
+# KONFIGURASI HALAMAN
+st.set_page_config(
+    page_title="PLN Medsos Scoring",
+    page_icon="⚡",
+    layout="wide"
+)
+
+# INISIALISASI DATABASE
 init_db()
-if not st.session_state.get("user"):
-    auth.halaman_login()
-    st.stop()
-auth.sidebar_user()
+
+# AUTENTIKASI
+auth.require_login()
+
+# AMBIL DATA
+settings = load_settings()
+rows = q.list_contents() or []
+summary = ringkas(rows, settings) or {}
+
+
+# TAMPILAN
+st.markdown("""
+<style>
+.stApp {
+    background: #f5f8fc;
+}
+[data-testid="stMetric"] {
+    background: white;
+    padding: 16px;
+    border: 1px solid #e2eaf3;
+    border-radius: 12px;
+}
+</style>
+""", unsafe_allow_html=True)
+
 st.title("⚡ PLN Medsos Scoring")
-st.caption("Dashboard pemantauan kinerja konten media sosial per unit.")
-settings=load_settings()
-all_rows=q.list_contents()
-valid_rows=[r for r in all_rows if r["status"]=="valid"]
-summary=ringkas(all_rows,settings)
-a,b,c,d=st.columns(4)
-a.metric("Total Skor Valid",format_angka(summary["total_skor"]))
-b.metric("Target Total",format_angka(summary["target_total"]))
-c.metric("Konten Valid",summary["total_konten"])
-d.metric("Capaian",f'{summary["persen"]:.1f}%')
-st.progress(min(summary["persen"]/100,1.0))
+st.caption(
+    "Dashboard pemantauan kinerja publikasi media sosial per unit."
+)
+
+
+# METRIK
+a, b, c, d = st.columns(4)
+
+a.metric(
+    "Total Konten",
+    format_angka(summary.get("total_konten", 0))
+)
+
+b.metric(
+    "Total Skor",
+    format_angka(summary.get("total_skor", 0))
+)
+
+c.metric(
+    "Target Total",
+    format_angka(summary.get("target_total", 0))
+)
+
+d.metric(
+    "Capaian",
+    f"{summary.get('persen', 0):.1f}%"
+)
+
 st.divider()
+
+
+# CAPAIAN UNIT
 st.subheader("Capaian per Unit")
-unit_scores=q.score_by_unit()
-if unit_scores:
-    df=pd.DataFrame(unit_scores)
-    df["Capaian (%)"]=df["total_skor"].apply(lambda x: round(x/settings["target_per_unit"]*100,1) if settings["target_per_unit"] else 0)
-    st.dataframe(df.rename(columns={"nama":"Unit","jumlah_konten":"Jumlah Konten","total_skor":"Total Skor"}),use_container_width=True,hide_index=True)
-    st.bar_chart(df.set_index("nama")["total_skor"])
+
+units = q.list_units() or []
+per_unit = summary.get("per_unit", {})
+
+if units:
+    cols = st.columns(3)
+
+    for i, unit in enumerate(units):
+        score = per_unit.get(unit["nama"], 0)
+        target = float(settings.get("target_per_unit", 0) or 0)
+
+        pct = score / target * 100 if target else 0
+
+        with cols[i % 3]:
+            with st.container(border=True):
+                st.markdown(f"**{unit['nama']}**")
+                st.write(
+                    f"Skor {format_angka(score)} "
+                    f"dari {format_angka(target)}"
+                )
+                st.progress(min(max(pct / 100, 0), 1))
+                st.caption(f"Capaian {pct:.1f}%")
 else:
-    st.info("Belum ada unit atau konten.")
-st.subheader("Ringkasan Platform")
-if valid_rows:
-    platform=pd.DataFrame(list(summary["per_platform"].items()),columns=["Platform","Skor"]).set_index("Platform")
-    st.bar_chart(platform)
+    st.info("Belum ada unit.")
+
+
+# GRAFIK
+left, right = st.columns(2)
+
+with left:
+    st.subheader("Skor per Platform")
+
+    platform = summary.get("per_platform", {})
+
+    if platform:
+        st.bar_chart(platform)
+    else:
+        st.info("Belum ada data platform.")
+
+with right:
+    st.subheader("Skor per Kategori")
+
+    kategori = summary.get("per_kategori", {})
+
+    if kategori:
+        st.bar_chart(kategori)
+    else:
+        st.info("Belum ada data kategori.")
+
+
+# KONTEN TERBARU
 st.subheader("10 Konten Terbaru")
-if all_rows:
-    st.dataframe(pd.DataFrame(all_rows[:10])[["tanggal","unit","judul","platform","status","skor"]],use_container_width=True,hide_index=True)
+
+if rows:
+    data = [
+        {
+            "Tanggal": r["tanggal"],
+            "Unit": r["unit"],
+            "Judul": r["judul"],
+            "Platform": r["platform"],
+            "Status": r["review_status"],
+            "Skor": r["skor"]
+        }
+        for r in rows[:10]
+    ]
+
+    st.dataframe(
+        data,
+        use_container_width=True,
+        hide_index=True
+    )
 else:
-    st.info("Belum ada konten. Buka menu Input Konten.")
+    st.info(
+        "Belum ada konten. Tambahkan melalui menu Input Konten."
+    )
