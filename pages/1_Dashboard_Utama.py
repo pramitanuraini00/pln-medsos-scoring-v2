@@ -2,12 +2,15 @@
 import streamlit as st
 import pandas as pd
 
+from db.init_db import init_db
+
+# Buat tabel database sebelum query login
+init_db()
+
 from core.auth import require_login
 from core.scoring import load_settings, ringkas
 from core.utils import format_angka
 from db import queries as q
-
-
 # =====================================
 # AUTENTIKASI
 # =====================================
