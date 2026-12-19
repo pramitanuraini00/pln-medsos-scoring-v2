@@ -1,4 +1,3 @@
-
 import hashlib
 import streamlit as st
 from db import queries as q
