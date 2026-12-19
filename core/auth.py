@@ -1,92 +1,189 @@
 
-import hashlib
 import streamlit as st
+import pandas as pd
+
+from core.auth import require_login
+from core.scoring import load_settings, ringkas
+from core.utils import format_angka
 from db import queries as q
 
 
-def hash_password(password):
-    return hashlib.sha256(
-        password.encode("utf-8")
-    ).hexdigest()
+# =====================================
+# AUTENTIKASI
+# =====================================
+require_login()
+
+st.title("📊 Dashboard Utama")
+st.caption("Ringkasan skor konten media sosial dan capaian setiap unit.")
 
 
-def verify(username, password):
-    user = q.get_user(username.strip())
+# =====================================
+# AMBIL DATA
+# =====================================
+settings = load_settings()
+rows = q.list_contents() or []
 
-    if not user:
-        return None
+summary = ringkas(rows, settings) or {}
 
-    if user["password"] == hash_password(password):
-        return user
+# Gunakan get agar tidak terjadi KeyError
+total_konten = summary.get("total_konten", len(rows))
+total_skor = summary.get("total_skor", 0)
+target_total = summary.get(
+    "target_total",
+    settings.get("target_total", 0)
+)
+persen = summary.get("persen", 0)
 
-    return None
+per_unit = summary.get("per_unit", {})
+per_platform = summary.get("per_platform", {})
+per_kategori = summary.get(
+    "per_kategori",
+    summary.get("per_kategori_isu", {})
+)
 
 
-def halaman_login():
-    st.title("⚡ PLN Medsos Scoring")
-    st.caption(
-        "PLN UID Sumatera Selatan, Jambi, dan Bengkulu"
+# =====================================
+# KARTU RINGKASAN
+# =====================================
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric(
+    "Total Konten",
+    format_angka(total_konten)
+)
+
+col2.metric(
+    "Total Skor",
+    format_angka(total_skor)
+)
+
+col3.metric(
+    "Target Total",
+    format_angka(target_total)
+)
+
+col4.metric(
+    "Capaian",
+    f"{persen:.1f}%"
+)
+
+st.divider()
+
+
+# =====================================
+# SKOR PER UNIT
+# =====================================
+st.subheader("Skor per Unit")
+
+if per_unit:
+    unit_df = pd.DataFrame(
+        list(per_unit.items()),
+        columns=["Unit", "Skor"]
     )
 
-    with st.form("login"):
-        username = st.text_input("Username")
-        password = st.text_input(
-            "Password",
-            type="password"
+    unit_df = unit_df.sort_values(
+        "Skor",
+        ascending=False
+    )
+
+    target_per_unit = float(
+        settings.get("target_per_unit") or 0
+    )
+
+    if target_per_unit > 0:
+        unit_df["Capaian (%)"] = unit_df["Skor"].apply(
+            lambda x: round(
+                float(x) / target_per_unit * 100, 1
+            )
         )
+    else:
+        unit_df["Capaian (%)"] = 0.0
 
-        submit = st.form_submit_button(
-            "Masuk",
-            type="primary",
-            use_container_width=True
+    st.dataframe(
+        unit_df,
+        use_container_width=True,
+        hide_index=True
+    )
+
+else:
+    st.info("Belum ada data unit.")
+
+
+st.divider()
+
+
+# =====================================
+# GRAFIK
+# =====================================
+left_col, right_col = st.columns(2)
+
+with left_col:
+    st.subheader("Skor per Platform")
+
+    if per_platform:
+        platform_df = pd.DataFrame(
+            list(per_platform.items()),
+            columns=["Platform", "Skor"]
+        ).set_index("Platform")
+
+        st.bar_chart(platform_df)
+
+    else:
+        st.info("Belum ada data platform.")
+
+
+with right_col:
+    st.subheader("Skor per Kategori Isu")
+
+    if per_kategori:
+        category_df = pd.DataFrame(
+            list(per_kategori.items()),
+            columns=["Kategori", "Skor"]
+        ).set_index("Kategori")
+
+        st.bar_chart(category_df)
+
+    else:
+        st.info("Belum ada data kategori.")
+
+
+st.divider()
+
+
+# =====================================
+# KONTEN TERBARU
+# =====================================
+st.subheader("10 Konten Terbaru")
+
+if rows:
+    latest = pd.DataFrame(rows).head(10)
+
+    columns = [
+        "tanggal",
+        "unit",
+        "judul",
+        "platform",
+        "kategori",
+        "skor",
+        "review_status"
+    ]
+
+    visible = [
+        column
+        for column in columns
+        if column in latest.columns
+    ]
+
+    if visible:
+        st.dataframe(
+            latest[visible],
+            use_container_width=True,
+            hide_index=True
         )
+    else:
+        st.info("Data konten belum memiliki kolom yang sesuai.")
 
-    if submit:
-        user = verify(username, password)
-
-        if user:
-            st.session_state["user"] = {
-                "id": user["id"],
-                "username": user["username"],
-                "nama": user["nama"],
-                "role": user["role"]
-            }
-            st.rerun()
-        else:
-            st.error("Username atau password salah.")
-
-
-def sidebar_user():
-    user = st.session_state.get("user", {})
-
-    st.sidebar.markdown(
-        f"**{user.get('nama', '')}**"
+else:
+    st.info(
+        "Belum ada konten. Silakan tambahkan melalui menu Input Konten."
     )
-
-    st.sidebar.caption(
-        f"@{user.get('username', '')} · "
-        f"{user.get('role', '')}"
-    )
-
-    if st.sidebar.button(
-        "Keluar",
-        use_container_width=True
-    ):
-        st.session_state.pop("user", None)
-        st.rerun()
-
-
-def require_login():
-    if not st.session_state.get("user"):
-        halaman_login()
-        st.stop()
-
-    sidebar_user()
-
-
-def require_admin():
-    user = st.session_state.get("user", {})
-
-    if user.get("role") != "admin":
-        st.error("Halaman ini hanya untuk Admin.")
-        st.stop()
