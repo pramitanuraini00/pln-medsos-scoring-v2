@@ -1,87 +1,72 @@
-"""Skema tabel dan seed data awal."""
+"""Skema database dan data awal."""
 import hashlib
-
-from db.database import get_conn
+from db.database import transaction
 
 DEFAULT_UNITS = [
- ("UID S2JB", "UID"),
- ("UP3 Palembang", "UP3-PLM"),
- ("UP3 Jambi", "UP3-JMB"),
- ("UP3 Bengkulu", "UP3-BKL"),
- ("UP3 Lahat", "UP3-LHT"),
- ("UP3 Baturaja", "UP3-BTA"),
- ("UP3 Muara Bungo", "UP3-MBG"),
- ("UP3 Kerinci", "UP3-KRC"),
- ("UP3 Curup", "UP3-CRP"),
+    "UID S2JB", "UP3 Palembang", "UP3 Jambi", "UP3 Bengkulu",
+    "UP3 Lahat", "UP3 Baturaja", "UP3 Muara Bungo", "UP3 Kerinci", "UP3 Curup"
 ]
 
-DEFAULT_USERS = [
- ("admin", "admin123", "admin", "Administrator"),
- ("operator", "operator123", "operator", "Operator Medsos"),
-]
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  password TEXT NOT NULL,
+  nama TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'operator',
+  unit_id INTEGER REFERENCES units(id)
+);
+CREATE TABLE IF NOT EXISTS units (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nama TEXT UNIQUE NOT NULL,
+  aktif INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS contents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  unit_id INTEGER NOT NULL REFERENCES units(id),
+  tanggal TEXT NOT NULL,
+  kategori_isu TEXT NOT NULL,
+  judul TEXT NOT NULL,
+  link TEXT NOT NULL UNIQUE,
+  akun TEXT DEFAULT '',
+  jenis_akun TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  kategori_media TEXT NOT NULL,
+  skor REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  catatan TEXT DEFAULT '',
+  created_by TEXT DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contents_date ON contents(tanggal);
+CREATE INDEX IF NOT EXISTS idx_contents_unit ON contents(unit_id);
+"""
 
-def _hash(pw: str) -> str:
- return hashlib.sha256(pw.encode("utf-8")).hexdigest()
+def hash_password(password):
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
-def init_db() -> None:
- """Buat tabel bila belum ada, lalu seed data awal."""
- conn = get_conn()
- cur = conn.cursor()
-
- cur.execute("""
- CREATE TABLE IF NOT EXISTS users (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- username TEXT UNIQUE NOT NULL,
- password TEXT NOT NULL,
- role TEXT NOT NULL DEFAULT 'operator',
- nama TEXT
- )
- """)
-
- cur.execute("""
- CREATE TABLE IF NOT EXISTS units (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- nama TEXT UNIQUE NOT NULL,
- kode TEXT,
- aktif INTEGER NOT NULL DEFAULT 1
- )
- """)
-
- cur.execute("""
- CREATE TABLE IF NOT EXISTS contents (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- unit_id INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,
- tanggal TEXT NOT NULL,
- kategori TEXT NOT NULL,
- judul TEXT,
- link TEXT,
- akun TEXT,
- jenis_akun TEXT NOT NULL,
- platform TEXT NOT NULL,
- tier TEXT NOT NULL,
- skor REAL NOT NULL DEFAULT 0,
- created_at TEXT DEFAULT CURRENT_TIMESTAMP
- )
- """)
-
- cur.execute("""
- CREATE TABLE IF NOT EXISTS settings (
- key TEXT PRIMARY KEY,
- value TEXT NOT NULL
- )
- """)
-
- cur.execute("CREATE INDEX IF NOT EXISTS idx_contents_unit ON contents(unit_id)")
- cur.execute("CREATE INDEX IF NOT EXISTS idx_contents_tgl ON contents(tanggal)")
-
- if cur.execute("SELECT COUNT(*) FROM units").fetchone()[0] == 0:
- cur.executemany("INSERT INTO units (nama, kode) VALUES (?, ?)", DEFAULT_UNITS)
-
- if cur.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
- cur.executemany(
- "INSERT INTO users (username, password, role, nama) VALUES (?, ?, ?, ?)",
- [(u, _hash(p), r, n) for u, p, r, n in DEFAULT_USERS],
- )
-
- conn.commit()
- conn.close()
+def init_db():
+    with transaction() as conn:
+        conn.executescript(SCHEMA)
+        for name in DEFAULT_UNITS:
+            conn.execute("INSERT OR IGNORE INTO units(nama) VALUES (?)", (name,))
+        admin = conn.execute("SELECT id FROM users WHERE username='admin'").fetchone()
+        if not admin:
+            conn.execute(
+                "INSERT INTO users(username,password,nama,role) VALUES(?,?,?,?)",
+                ("admin", hash_password("admin123"), "Administrator", "admin")
+            )
+        operator = conn.execute("SELECT id FROM users WHERE username='operator'").fetchone()
+        if not operator:
+            conn.execute(
+                "INSERT INTO users(username,password,nama,role) VALUES(?,?,?,?)",
+                ("operator", hash_password("operator123"), "Operator Medsos", "operator")
+            )
+        defaults = {"target_per_unit": "6000", "target_total": "54000"}
+        for key, value in defaults.items():
+            conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key, value))
